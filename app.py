@@ -457,7 +457,7 @@ if mode == "AI Chat":
     )
 
     if prompt:
-        user_text = prompt.text.strip()
+        user_text = (prompt.text or "").strip()
 
         if prompt.audio:
             if not groq_key:
@@ -468,10 +468,7 @@ if mode == "AI Chat":
                 with st.spinner("Voice ko text mein convert kar raha hoon..."):
                     transcript = transcribe_audio(prompt.audio, groq_key)
 
-                if user_text:
-                    user_text = user_text + "\\n\\n" + transcript
-                else:
-                    user_text = transcript
+                user_text = (user_text + "\n\n" + transcript).strip()
 
             except requests.exceptions.HTTPError as error:
                 status = getattr(error.response, "status_code", None)
@@ -480,7 +477,6 @@ if mode == "AI Chat":
                     st.error("Groq API key invalid hai. Streamlit Secrets check karein.")
                 else:
                     st.error(f"Voice service HTTP error: {status}")
-
                 st.stop()
 
             except Exception as error:
