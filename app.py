@@ -1,4 +1,4 @@
-
+﻿
 import streamlit as st
 import streamlit.components.v1 as components
 import requests
@@ -112,7 +112,7 @@ Rules:
 
 st.set_page_config(
     page_title="My Smart AI Assistant",
-    page_icon="🤖",
+    page_icon="ðŸ¤–",
     layout="centered"
 )
 
@@ -334,7 +334,7 @@ def process_prompt(prompt):
 # SIDEBAR
 # ==========================================
 
-st.sidebar.title("🤖 My AI Assistant")
+st.sidebar.title("ðŸ¤– My AI Assistant")
 
 st.sidebar.write("Your personal AI workspace")
 
@@ -364,7 +364,7 @@ st.sidebar.write(
 
 st.sidebar.divider()
 
-st.sidebar.subheader("🧠 Personal Memory")
+st.sidebar.subheader("ðŸ§  Personal Memory")
 
 st.sidebar.caption(
     "Save important facts for your AI to remember."
@@ -375,7 +375,7 @@ new_memory = st.sidebar.text_input(
     placeholder="Example: I prefer Urdu language."
 )
 
-if st.sidebar.button("💾 Save Memory"):
+if st.sidebar.button("ðŸ’¾ Save Memory"):
 
     if new_memory.strip():
 
@@ -428,7 +428,7 @@ if st.sidebar.button("Clear Conversation Memory"):
 # MAIN HEADING
 # ==========================================
 
-st.title("🤖 My Smart AI Assistant")
+st.title("ðŸ¤– My Smart AI Assistant")
 
 st.caption(
     "Powered by Ollama + Qwen2.5 + SQLite + Personal Memory"
@@ -450,7 +450,7 @@ if mode == "AI Chat":
     groq_key = get_groq_api_key()
 
     prompt = st.chat_input(
-        "Message...",
+        "Hi JB! What can I help you with?",
         key="main_chat_input",
         accept_audio=True,
         audio_sample_rate=16000
@@ -500,7 +500,7 @@ if mode == "AI Chat":
 
 elif mode == "Email & Message Generator":
 
-    st.subheader("📧 Email & Message Generator")
+    st.subheader("ðŸ“§ Email & Message Generator")
 
     message_type = st.selectbox(
         "Select message type",
@@ -1003,7 +1003,7 @@ elif mode == "AI Agent Planner":
 
 elif mode == "Daily Task Planner":
 
-    st.subheader("📅 Daily Task Planner")
+    st.subheader("ðŸ“… Daily Task Planner")
 
     tasks = st.text_area(
         "Enter your tasks",
@@ -1055,3 +1055,6 @@ elif mode == "Daily Task Planner":
             st.warning(
                 "Please enter at least one task."
             )
+
+
+
