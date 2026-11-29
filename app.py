@@ -447,95 +447,51 @@ if mode == "AI Chat":
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
-    st.session_state.setdefault("chat_voice_widget_version", 0)
+    groq_key = get_groq_api_key()
 
-    text_col, voice_col = st.columns([5, 2], vertical_alignment="bottom")
+    prompt = st.chat_input(
+        "Message...",
+        key="main_chat_input",
+        accept_audio=True,
+        audio_sample_rate=16000
+    )
 
-    with text_col:
-        user_input = st.chat_input("Ask me anything...")
+    if prompt:
+        user_text = prompt.text.strip()
 
-    with voice_col:
-        audio_key = f"chat_voice_audio_{st.session_state.chat_voice_widget_version}"
+        if prompt.audio:
+            if not groq_key:
+                st.error("Voice ke liye valid GROQ_API_KEY zaroori hai.")
+                st.stop()
 
-        audio_recording = st.audio_input(
-            "?? Record voice",
-            key=audio_key
-        )
+            try:
+                with st.spinner("Voice ko text mein convert kar raha hoon..."):
+                    transcript = transcribe_audio(prompt.audio, groq_key)
 
-        groq_key = get_groq_api_key()
+                if user_text:
+                    user_text = user_text + "\\n\\n" + transcript
+                else:
+                    user_text = transcript
 
-        send_voice = st.button(
-            "Send voice",
-            key="chat_send_voice",
-            type="primary",
-            use_container_width=True,
-            disabled=(audio_recording is None or not groq_key)
-        )
+            except requests.exceptions.HTTPError as error:
+                status = getattr(error.response, "status_code", None)
 
-    if not groq_key:
-        st.caption("Voice ke liye Streamlit Cloud Secrets mein valid GROQ_API_KEY zaroori hai.")
+                if status == 401:
+                    st.error("Groq API key invalid hai. Streamlit Secrets check karein.")
+                else:
+                    st.error(f"Voice service HTTP error: {status}")
 
-    if user_input:
-        with st.spinner("AI is thinking..."):
-            process_prompt(user_input)
-        st.rerun()
+                st.stop()
 
-    if send_voice and audio_recording:
-        try:
-            with st.spinner("Voice samajh raha hoon..."):
-                transcript = transcribe_audio(audio_recording, groq_key)
-                st.info(f"Voice Transcript: {transcript}")
+            except Exception as error:
+                st.error(f"Voice transcription error: {error}")
+                st.stop()
 
-            with st.spinner("AI is preparing your answer..."):
-                answer = process_prompt(transcript)
+        if user_text:
+            with st.spinner("AI is thinking..."):
+                process_prompt(user_text)
 
-            st.session_state.last_voice_answer = answer
-            st.session_state.chat_voice_widget_version += 1
             st.rerun()
-
-        except requests.exceptions.HTTPError as error:
-            status = getattr(error.response, "status_code", None)
-
-            if status == 401:
-                st.error("Groq API key invalid hai. Streamlit Secrets mein GROQ_API_KEY check karein.")
-            else:
-                st.error(f"Voice service HTTP error: {status}")
-
-        except Exception as error:
-            st.error(f"Voice Assistant error: {error}")
-
-    last_voice_answer = st.session_state.get("last_voice_answer", "")
-
-    if last_voice_answer:
-        st.divider()
-
-        voice_language = st.selectbox(
-            "AI answer ki voice language",
-            ["Urdu", "English"],
-            key="chat_voice_tts_language"
-        )
-
-        if st.button("Speak latest AI answer", key="chat_speak_answer"):
-            language_code = "ur-PK" if voice_language == "Urdu" else "en-US"
-
-            speech_script = f"""
-            <script>
-            const text = {json.dumps(last_voice_answer, ensure_ascii=False)};
-            const language = {json.dumps(language_code)};
-
-            if ("speechSynthesis" in window) {{
-                window.speechSynthesis.cancel();
-                const utterance = new SpeechSynthesisUtterance(text);
-                utterance.lang = language;
-                utterance.rate = 1;
-                window.speechSynthesis.speak(utterance);
-            }}
-            </script>
-            """
-
-            components.html(speech_script, height=0)
-
-    st.caption("Type a message or record your voice in the same AI Chat.")
 
 
 # ==========================================

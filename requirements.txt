@@ -1,5 +1,1 @@
-streamlit>=1.40.0
-requests
-ddgs
-pypdf
-python-docx
+streamlit>=1.52.0\nrequests\nddgs\npypdf\npython-docx\n
