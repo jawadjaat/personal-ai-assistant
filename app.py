@@ -340,6 +340,7 @@ mode = st.sidebar.selectbox(
     [
         "AI Chat",
         "Email & Message Generator",
+        "WhatsApp AI Helper",
         "Gmail Automation",
         "Daily Task Planner",
         "AI Agent Planner"
@@ -523,6 +524,109 @@ elif mode == "Email & Message Generator":
 # ==========================================
 
 
+
+
+elif mode == "WhatsApp AI Helper":
+
+    import re
+    import urllib.parse
+
+    st.subheader("WhatsApp AI Helper")
+    st.write("AI se message banayein, edit karein aur WhatsApp par khud send karein.")
+
+    recipient = st.text_input(
+        "Recipient WhatsApp number",
+        placeholder="923001234567",
+        help="Country code ke sath number likhein. Example: 923001234567"
+    )
+
+    language = st.selectbox(
+        "Message language",
+        ["Urdu", "English", "Urdu + English"]
+    )
+
+    purpose = st.text_input(
+        "Message purpose",
+        placeholder="Example: Job application follow-up"
+    )
+
+    details = st.text_area(
+        "Message details",
+        placeholder="Message mein kya kehna hai? Tafseel likhein..."
+    )
+
+    tone = st.selectbox(
+        "Message tone",
+        ["Friendly", "Professional", "Formal", "Casual"]
+    )
+
+    if st.button("Generate WhatsApp Message", type="primary"):
+
+        if not purpose.strip() or not details.strip():
+            st.warning("Please message purpose aur details enter karein.")
+
+        else:
+            prompt = f"""
+            Write a natural WhatsApp message.
+            Language: {language}
+            Purpose: {purpose}
+            Details: {details}
+            Tone: {tone}
+
+            Make it concise, natural and ready to send.
+            Return only the message text.
+            Do not send the message.
+            """
+
+            try:
+                with st.spinner("AI message bana raha hai..."):
+                    answer = process_prompt(prompt)
+
+                st.session_state["whatsapp_draft"] = answer.strip()
+                st.session_state["whatsapp_message_editor"] = answer.strip()
+                st.success("WhatsApp message generated!")
+
+            except Exception as error:
+                st.error(f"Message generation failed: {error}")
+
+    draft = st.session_state.get("whatsapp_draft", "")
+
+    if draft:
+        st.markdown("### Your WhatsApp Message")
+
+        edited_message = st.text_area(
+            "Message (you can edit it)",
+            key="whatsapp_message_editor",
+            height=180
+        )
+
+        st.caption("Copy ke liye neeche message ke copy icon par click karein.")
+        st.code(edited_message, language=None)
+
+        digits = re.sub(r"\D", "", recipient)
+
+        if st.button("Open WhatsApp", type="primary"):
+
+            if not recipient.strip():
+                st.warning("Recipient number enter karein.")
+
+            elif not (8 <= len(digits) <= 15):
+                st.warning("Number country code ke sath 8 se 15 digits ka hona chahiye.")
+
+            elif not edited_message.strip():
+                st.warning("Message empty hai.")
+
+            else:
+                encoded_message = urllib.parse.quote(edited_message.strip())
+                whatsapp_url = f"https://wa.me/{digits}?text={encoded_message}"
+
+                st.link_button(
+                    "Continue to WhatsApp",
+                    whatsapp_url,
+                    type="primary"
+                )
+
+                st.info("WhatsApp mein message check karein aur Send khud press karein.")
 
 
 elif mode == "Gmail Automation":
