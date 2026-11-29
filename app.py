@@ -6,7 +6,8 @@ import os
 import time
 
 from gmail_service import (
-    build_auth_url, exchange_code, refresh_access_token,
+    build_auth_url, create_oauth_state, verify_oauth_state,
+    exchange_code, refresh_access_token,
     list_recent_emails, search_emails, read_email,
     create_email_draft, send_email
 )
@@ -556,9 +557,8 @@ elif mode == "Gmail Automation":
     returned_state = st.query_params.get("state")
 
     if auth_code:
-        if (
-            st.session_state.gmail_oauth_state
-            and returned_state == st.session_state.gmail_oauth_state
+        if returned_state and verify_oauth_state(
+            returned_state, gmail_client_secret
         ):
             try:
                 token_data = exchange_code(
@@ -615,8 +615,7 @@ elif mode == "Gmail Automation":
         st.info("Connect your Gmail account to continue.")
 
         if st.button("Generate Gmail Connection Link", type="primary"):
-            state = secure_secrets.token_urlsafe(32)
-            st.session_state.gmail_oauth_state = state
+            state = create_oauth_state(gmail_client_secret)
 
             auth_url = build_auth_url(
                 gmail_client_id,

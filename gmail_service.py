@@ -1,5 +1,8 @@
 import base64
 import time
+import hmac
+import hashlib
+import secrets
 from email.message import EmailMessage
 from urllib.parse import urlencode
 
@@ -8,6 +11,42 @@ import requests
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me"
+
+
+
+
+def create_oauth_state(client_secret):
+    timestamp = str(int(time.time()))
+    nonce = secrets.token_urlsafe(32)
+    message = f"{timestamp}.{nonce}"
+    signature = hmac.new(
+        client_secret.encode("utf-8"),
+        message.encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+    return f"{message}.{signature}"
+
+
+def verify_oauth_state(state, client_secret):
+    try:
+        timestamp, nonce, signature = state.split(".", 2)
+        issued_at = int(timestamp)
+
+        # State expires after 10 minutes
+        age = time.time() - issued_at
+        if age < -60 or age > 600:
+            return False
+
+        message = f"{timestamp}.{nonce}"
+        expected = hmac.new(
+            client_secret.encode("utf-8"),
+            message.encode("utf-8"),
+            hashlib.sha256
+        ).hexdigest()
+
+        return hmac.compare_digest(signature, expected)
+    except (ValueError, TypeError, AttributeError):
+        return False
 
 
 def build_auth_url(client_id, redirect_uri, state):
