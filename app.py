@@ -342,7 +342,6 @@ mode = st.sidebar.selectbox(
     "Choose a feature",
     [
         "AI Chat",
-        "Voice Assistant",
         "Email & Message Generator",
         "WhatsApp AI Helper",
         "Gmail Automation",
@@ -445,22 +444,97 @@ if mode == "AI Chat":
     st.subheader("Chat with your AI")
 
     for message in st.session_state.messages:
-
         with st.chat_message(message["role"]):
-
             st.markdown(message["content"])
 
-    user_input = st.chat_input(
-        "Ask me anything..."
-    )
+    st.session_state.setdefault("chat_voice_widget_version", 0)
+
+    text_col, voice_col = st.columns([5, 2], vertical_alignment="bottom")
+
+    with text_col:
+        user_input = st.chat_input("Ask me anything...")
+
+    with voice_col:
+        audio_key = f"chat_voice_audio_{st.session_state.chat_voice_widget_version}"
+
+        audio_recording = st.audio_input(
+            "?? Record voice",
+            key=audio_key
+        )
+
+        groq_key = get_groq_api_key()
+
+        send_voice = st.button(
+            "Send voice",
+            key="chat_send_voice",
+            type="primary",
+            use_container_width=True,
+            disabled=(audio_recording is None or not groq_key)
+        )
+
+    if not groq_key:
+        st.caption("Voice ke liye Streamlit Cloud Secrets mein valid GROQ_API_KEY zaroori hai.")
 
     if user_input:
-
         with st.spinner("AI is thinking..."):
-
-            answer = process_prompt(user_input)
-
+            process_prompt(user_input)
         st.rerun()
+
+    if send_voice and audio_recording:
+        try:
+            with st.spinner("Voice samajh raha hoon..."):
+                transcript = transcribe_audio(audio_recording, groq_key)
+
+            with st.spinner("AI is preparing your answer..."):
+                answer = process_prompt(transcript)
+
+            st.session_state.last_voice_answer = answer
+            st.session_state.chat_voice_widget_version += 1
+            st.rerun()
+
+        except requests.exceptions.HTTPError as error:
+            status = getattr(error.response, "status_code", None)
+
+            if status == 401:
+                st.error("Groq API key invalid hai. Streamlit Secrets mein GROQ_API_KEY check karein.")
+            else:
+                st.error(f"Voice service HTTP error: {status}")
+
+        except Exception as error:
+            st.error(f"Voice Assistant error: {error}")
+
+    last_voice_answer = st.session_state.get("last_voice_answer", "")
+
+    if last_voice_answer:
+        st.divider()
+
+        voice_language = st.selectbox(
+            "AI answer ki voice language",
+            ["Urdu", "English"],
+            key="chat_voice_tts_language"
+        )
+
+        if st.button("Speak latest AI answer", key="chat_speak_answer"):
+            language_code = "ur-PK" if voice_language == "Urdu" else "en-US"
+
+            speech_script = f"""
+            <script>
+            const text = {json.dumps(last_voice_answer, ensure_ascii=False)};
+            const language = {json.dumps(language_code)};
+
+            if ("speechSynthesis" in window) {{
+                window.speechSynthesis.cancel();
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = language;
+                utterance.rate = 1;
+                window.speechSynthesis.speak(utterance);
+            }}
+            </script>
+            """
+
+            components.html(speech_script, height=0)
+
+    st.caption("Type a message or record your voice in the same AI Chat.")
 
 
 # ==========================================
@@ -874,110 +948,6 @@ elif mode == "Gmail Automation":
                         st.rerun()
                     except Exception as error:
                         st.error(f"Email sending failed: {error}")
-
-
-elif mode == "Voice Assistant":
-
-    st.subheader("Voice Assistant")
-    st.write("Speak in Urdu or English and let your AI assistant respond.")
-
-    groq_key = get_groq_api_key()
-
-    if not groq_key:
-        st.warning(
-            "Groq API key is missing. Add a valid GROQ_API_KEY "
-            "in Streamlit Cloud Secrets to use voice recognition."
-        )
-
-    audio_recording = st.audio_input(
-        "Record your voice",
-        key="voice_audio_input"
-    )
-
-    if st.button(
-        "Send Voice to AI",
-        type="primary",
-        disabled=(audio_recording is None or not groq_key)
-    ):
-        try:
-            with st.spinner("Converting your voice to text..."):
-                transcript = transcribe_audio(
-                    audio_recording,
-                    groq_key
-                )
-
-            st.session_state.voice_transcript = transcript
-
-            with st.spinner("AI is preparing your answer..."):
-                answer = process_prompt(transcript)
-
-            st.session_state.voice_answer = answer
-
-        except requests.exceptions.HTTPError as error:
-            status = getattr(error.response, "status_code", None)
-
-            if status == 401:
-                st.error(
-                    "Groq API key is invalid or unauthorized. "
-                    "Check your GROQ_API_KEY in Streamlit Secrets."
-                )
-            else:
-                st.error(
-                    f"Voice service returned an HTTP error: {status}"
-                )
-
-        except Exception as error:
-            st.error(f"Voice Assistant error: {error}")
-
-    transcript = st.session_state.get("voice_transcript", "")
-    answer = st.session_state.get("voice_answer", "")
-
-    if transcript:
-        st.divider()
-        st.write("### You said")
-        st.info(transcript)
-
-    if answer:
-        st.write("### AI Response")
-        st.markdown(answer)
-
-        voice_language = st.selectbox(
-            "Answer voice language",
-            ["Urdu", "English"],
-            key="voice_tts_language"
-        )
-
-        if st.button("Speak AI Answer", key="voice_speak_answer"):
-            language_code = (
-                "ur-PK" if voice_language == "Urdu" else "en-US"
-            )
-
-            speech_script = f"""
-            <script>
-            const text = {json.dumps(answer, ensure_ascii=False)};
-            const language = {json.dumps(language_code)};
-
-            if ("speechSynthesis" in window) {{
-                window.speechSynthesis.cancel();
-
-                const utterance = new SpeechSynthesisUtterance(text);
-                utterance.lang = language;
-                utterance.rate = 1;
-
-                window.speechSynthesis.speak(utterance);
-            }} else {{
-                document.body.innerText =
-                    "Speech output is not supported by this browser.";
-            }}
-            </script>
-            """
-
-            components.html(speech_script, height=0)
-
-    st.caption(
-        "Voice recognition uses Groq. Spoken replies use your browser's "
-        "available speech voices."
-    )
 
 
 elif mode == "AI Agent Planner":
