@@ -484,6 +484,7 @@ if mode == "AI Chat":
         try:
             with st.spinner("Voice samajh raha hoon..."):
                 transcript = transcribe_audio(audio_recording, groq_key)
+                st.info(f"Voice Transcript: {transcript}")
 
             with st.spinner("AI is preparing your answer..."):
                 answer = process_prompt(transcript)
