@@ -3,6 +3,13 @@ import streamlit as st
 import requests
 import json
 import os
+import time
+
+from gmail_service import (
+    build_auth_url, exchange_code, refresh_access_token,
+    list_recent_emails, search_emails, read_email,
+    create_email_draft, send_email
+)
 
 
 from tools import calculate, TOOLS, execute_tool
@@ -332,6 +339,7 @@ mode = st.sidebar.selectbox(
     [
         "AI Chat",
         "Email & Message Generator",
+        "Gmail Automation",
         "Daily Task Planner",
         "AI Agent Planner"
     ]
@@ -513,6 +521,252 @@ elif mode == "Email & Message Generator":
 # DAILY PLANNER
 # ==========================================
 
+
+
+
+elif mode == "Gmail Automation":
+
+    st.subheader("Gmail Automation")
+
+    try:
+        gmail_client_id = st.secrets["GMAIL_CLIENT_ID"]
+        gmail_client_secret = st.secrets["GMAIL_CLIENT_SECRET"]
+        gmail_redirect_uri = st.secrets["GMAIL_REDIRECT_URI"]
+    except Exception:
+        st.error("Gmail credentials are missing from Streamlit Secrets.")
+        st.stop()
+
+    # Handle Google OAuth callback
+    if "gmail_oauth_state" not in st.session_state:
+        st.session_state.gmail_oauth_state = None
+
+    if "gmail_access_token" not in st.session_state:
+        st.session_state.gmail_access_token = None
+
+    if "gmail_refresh_token" not in st.session_state:
+        st.session_state.gmail_refresh_token = None
+
+    if "gmail_expires_at" not in st.session_state:
+        st.session_state.gmail_expires_at = 0
+
+    if "gmail_pending_draft_id" not in st.session_state:
+        st.session_state.gmail_pending_draft_id = None
+
+    auth_code = st.query_params.get("code")
+    returned_state = st.query_params.get("state")
+
+    if auth_code:
+        if (
+            st.session_state.gmail_oauth_state
+            and returned_state == st.session_state.gmail_oauth_state
+        ):
+            try:
+                token_data = exchange_code(
+                    auth_code,
+                    gmail_client_id,
+                    gmail_client_secret,
+                    gmail_redirect_uri
+                )
+
+                st.session_state.gmail_access_token = token_data["access_token"]
+                st.session_state.gmail_refresh_token = token_data.get("refresh_token")
+                st.session_state.gmail_expires_at = (
+                    time.time() + token_data.get("expires_in", 3600) - 60
+                )
+                st.session_state.gmail_oauth_state = None
+                st.query_params.clear()
+                st.success("Gmail connected successfully!")
+                st.rerun()
+
+            except Exception as error:
+                st.error(f"Google authentication failed: {error}")
+        else:
+            st.error("OAuth state did not match. Please connect Gmail again.")
+
+    # Refresh expired access token
+    if (
+        st.session_state.gmail_access_token
+        and time.time() >= st.session_state.gmail_expires_at
+    ):
+        try:
+            if not st.session_state.gmail_refresh_token:
+                raise RuntimeError("Reconnect Gmail to continue.")
+
+            refreshed = refresh_access_token(
+                st.session_state.gmail_refresh_token,
+                gmail_client_id,
+                gmail_client_secret
+            )
+
+            st.session_state.gmail_access_token = refreshed["access_token"]
+            st.session_state.gmail_expires_at = (
+                time.time() + refreshed.get("expires_in", 3600) - 60
+            )
+
+        except Exception as error:
+            st.session_state.gmail_access_token = None
+            st.error(f"Gmail session expired. Please reconnect: {error}")
+
+    access_token = st.session_state.gmail_access_token
+
+    if not access_token:
+        import secrets as secure_secrets
+
+        st.info("Connect your Gmail account to continue.")
+
+        if st.button("Generate Gmail Connection Link", type="primary"):
+            state = secure_secrets.token_urlsafe(32)
+            st.session_state.gmail_oauth_state = state
+
+            auth_url = build_auth_url(
+                gmail_client_id,
+                gmail_redirect_uri,
+                state
+            )
+
+            st.session_state.gmail_auth_url = auth_url
+
+        if st.session_state.get("gmail_auth_url"):
+            st.link_button(
+                "Continue with Google",
+                st.session_state.gmail_auth_url
+            )
+
+    else:
+        st.success("Gmail is connected.")
+
+        if st.button("Disconnect Gmail"):
+            for key in [
+                "gmail_access_token",
+                "gmail_refresh_token",
+                "gmail_expires_at",
+                "gmail_pending_draft_id",
+                "gmail_oauth_state",
+                "gmail_auth_url"
+            ]:
+                st.session_state.pop(key, None)
+            st.rerun()
+
+        st.divider()
+
+        # Recent emails
+        st.write("### Recent Emails")
+
+        if st.button("Refresh Inbox"):
+            st.session_state.gmail_recent = list_recent_emails(access_token)
+
+        if "gmail_recent" not in st.session_state:
+            st.session_state.gmail_recent = []
+
+        try:
+            if not st.session_state.gmail_recent:
+                st.session_state.gmail_recent = list_recent_emails(access_token)
+
+            for item in st.session_state.gmail_recent:
+                st.write(f"**{item['subject']}**")
+                st.caption(f"From: {item['from']} | {item['date']}")
+
+        except Exception as error:
+            st.error(f"Could not load inbox: {error}")
+
+        st.divider()
+
+        # Search emails
+        st.write("### Search Emails")
+        search_query = st.text_input(
+            "Gmail search",
+            placeholder="Example: from:someone@gmail.com"
+        )
+
+        if st.button("Search Gmail"):
+            if search_query.strip():
+                try:
+                    st.session_state.gmail_search_results = search_emails(
+                        access_token, search_query.strip()
+                    )
+                except Exception as error:
+                    st.error(f"Search failed: {error}")
+            else:
+                st.warning("Enter a search query.")
+
+        for item in st.session_state.get("gmail_search_results", []):
+            st.write(f"**{item['subject']}**")
+            st.caption(f"From: {item['from']} | {item['date']}")
+            if st.button("Read this email", key=f"read_{item['id']}"):
+                try:
+                    st.session_state.gmail_read_email = read_email(
+                        access_token, item["id"]
+                    )
+                except Exception as error:
+                    st.error(f"Could not read email: {error}")
+
+        if st.session_state.get("gmail_read_email"):
+            email_data = st.session_state.gmail_read_email
+            st.write("### Email Details")
+            st.write("**Subject:**", email_data["subject"])
+            st.write("**From:**", email_data["from"])
+            st.write("**To:**", email_data["to"])
+            st.write("**Date:**", email_data["date"])
+            st.text_area(
+                "Email body",
+                email_data["body"],
+                height=220,
+                disabled=True
+            )
+
+        st.divider()
+
+        # Create a draft
+        st.write("### Create Email Draft")
+
+        with st.form("gmail_draft_form"):
+            recipient = st.text_input("Recipient email")
+            subject = st.text_input("Subject")
+            body = st.text_area("Email message", height=180)
+            create_clicked = st.form_submit_button("Create Gmail Draft")
+
+        if create_clicked:
+            if recipient.strip() and subject.strip() and body.strip():
+                try:
+                    draft = create_email_draft(
+                        access_token,
+                        recipient.strip(),
+                        subject.strip(),
+                        body.strip()
+                    )
+                    st.session_state.gmail_pending_draft_id = draft["id"]
+                    st.success("Draft created in your Gmail account.")
+                except Exception as error:
+                    st.error(f"Draft creation failed: {error}")
+            else:
+                st.warning("Please complete recipient, subject and message.")
+
+        # Explicit human confirmation before sending
+        pending_id = st.session_state.gmail_pending_draft_id
+
+        if pending_id:
+            st.divider()
+            st.write("### Send Confirmation")
+            st.warning(
+                "This action will send the selected draft from your Gmail account."
+            )
+
+            confirmed = st.checkbox(
+                "I have reviewed the draft and want to send it.",
+                key="gmail_send_confirm"
+            )
+
+            if st.button("Confirm & Send Email", type="primary"):
+                if not confirmed:
+                    st.warning("Please confirm before sending.")
+                else:
+                    try:
+                        send_email(access_token, pending_id)
+                        st.session_state.gmail_pending_draft_id = None
+                        st.success("Email sent successfully!")
+                        st.rerun()
+                    except Exception as error:
+                        st.error(f"Email sending failed: {error}")
 
 
 elif mode == "AI Agent Planner":
