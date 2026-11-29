@@ -1,6 +1,8 @@
 
 import streamlit as st
 import requests
+import json
+import os
 
 
 from tools import calculate, TOOLS, execute_tool
@@ -24,6 +26,57 @@ from memory import (
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
 MODEL = "qwen2.5:3b"
+
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_MODEL = "openai/gpt-oss-20b"
+
+
+def get_groq_api_key():
+    try:
+        key = st.secrets.get("GROQ_API_KEY", "")
+    except Exception:
+        key = ""
+
+    return key or os.getenv("GROQ_API_KEY", "")
+
+
+def groq_chat(messages, tools=None, max_completion_tokens=700):
+    api_key = get_groq_api_key()
+
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is missing from Streamlit Secrets.")
+
+    payload = {
+        "model": GROQ_MODEL,
+        "messages": messages,
+        "temperature": 0.5,
+        "max_completion_tokens": max_completion_tokens
+    }
+
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = "auto"
+        payload["parallel_tool_calls"] = False
+
+    response = requests.post(
+        GROQ_URL,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json"
+        },
+        json=payload,
+        timeout=120
+    )
+
+    response.raise_for_status()
+
+    result = response.json()
+    choices = result.get("choices", [])
+
+    if not choices:
+        raise RuntimeError("Groq returned an empty response.")
+
+    return choices[0].get("message", {})
 
 SYSTEM_PROMPT = """
 You are My Smart AI Assistant.
@@ -116,27 +169,32 @@ Use them when relevant to answer questions.
 
     for step in range(max_tool_rounds + 1):
 
-        response = requests.post(
-            OLLAMA_URL,
-            json={
-                "model": MODEL,
-                "messages": conversation,
-                "tools": TOOLS,
-                "stream": False,
-                "think": False,
-                "options": {
-                    "num_predict": 500,
-                    "num_ctx": 4096,
-                    "temperature": 0.5
-                }
-            },
-            timeout=600
-        )
+        if get_groq_api_key():
+            assistant_message = groq_chat(
+                conversation,
+                tools=TOOLS
+            )
+        else:
+            response = requests.post(
+                OLLAMA_URL,
+                json={
+                    "model": MODEL,
+                    "messages": conversation,
+                    "tools": TOOLS,
+                    "stream": False,
+                    "think": False,
+                    "options": {
+                        "num_predict": 500,
+                        "num_ctx": 4096,
+                        "temperature": 0.5
+                    }
+                },
+                timeout=600
+            )
 
-        response.raise_for_status()
-
-        data = response.json()
-        assistant_message = data.get("message", {})
+            response.raise_for_status()
+            data = response.json()
+            assistant_message = data.get("message", {})
 
         tool_calls = assistant_message.get("tool_calls", [])
 
@@ -151,7 +209,11 @@ Use them when relevant to answer questions.
         if step >= max_tool_rounds:
             return "Agent reached the maximum tool-calling rounds."
 
-        conversation.append(assistant_message)
+        conversation.append({
+            "role": "assistant",
+            "content": assistant_message.get("content"),
+            "tool_calls": tool_calls
+        })
 
         for tool_call in tool_calls:
 
@@ -178,7 +240,7 @@ Use them when relevant to answer questions.
 
             conversation.append({
                 "role": "tool",
-                "tool_name": tool_name or "",
+                "tool_call_id": tool_call.get("id"),
                 "content": str(result)
             })
 
@@ -470,29 +532,37 @@ elif mode == "AI Agent Planner":
         else:
             with st.spinner("AI is creating your plan..."):
                 try:
-                    response = requests.post(
-                        OLLAMA_URL,
-                        json={
-                            "model": MODEL,
-                            "messages": [
-                                {
-                                    "role": "user",
-                                    "content": (
-                                        "Break this goal into 4 to 7 practical steps. "
-                                        "Return only a numbered list.\nGoal: " + goal
-                                    )
-                                }
-                            ],
-                            "stream": False
-                        },
-                        timeout=600
-                    )
+                    planner_messages = [
+                        {
+                            "role": "user",
+                            "content": (
+                                "Break this goal into 4 to 7 practical steps. "
+                                "Return only a numbered list.\nGoal: " + goal
+                            )
+                        }
+                    ]
 
-                    response.raise_for_status()
+                    if get_groq_api_key():
+                        planner_message = groq_chat(
+                            planner_messages,
+                            max_completion_tokens=500
+                        )
+                        plan_text = planner_message.get("content", "") or ""
+                    else:
+                        response = requests.post(
+                            OLLAMA_URL,
+                            json={
+                                "model": MODEL,
+                                "messages": planner_messages,
+                                "stream": False
+                            },
+                            timeout=600
+                        )
 
-                    plan_text = response.json().get(
-                        "message", {}
-                    ).get("content", "")
+                        response.raise_for_status()
+                        plan_text = response.json().get(
+                            "message", {}
+                        ).get("content", "")
 
                     steps = [
                         line.strip().lstrip("0123456789.-) ")
